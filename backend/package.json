@@ -1,0 +1,35 @@
+{
+  "name": "api-gateway-backend",
+  "version": "1.0.0",
+  "description": "API Gateway, Redis Rate Limiter, and Microservices Backend",
+  "type": "module",
+  "main": "src/server.js",
+  "scripts": {
+    "dev": "concurrently -n GATEWAY,USERS,PRODUCTS,ORDERS -c cyan,green,yellow,magenta \"npm run dev:gateway\" \"npm run dev:users\" \"npm run dev:products\" \"npm run dev:orders\"",
+    "dev:gateway": "nodemon src/server.js",
+    "dev:users": "nodemon src/services/user-service/index.js",
+    "dev:products": "nodemon src/services/product-service/index.js",
+    "dev:orders": "nodemon src/services/order-service/index.js",
+    "start:gateway": "node src/server.js",
+    "start:users": "node src/services/user-service/index.js",
+    "start:products": "node src/services/product-service/index.js",
+    "start:orders": "node src/services/order-service/index.js",
+    "seed": "node src/scripts/seed.js",
+    "test": "node --test tests/gateway.integration.test.js"
+  },
+  "dependencies": {
+    "api-gateway-rate-limiter": "file:..",
+    "bcryptjs": "^2.4.3",
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "helmet": "^8.0.0",
+    "ioredis": "^5.4.2",
+    "jsonwebtoken": "^9.0.2",
+    "mongoose": "^8.9.5"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.0",
+    "nodemon": "^3.1.9"
+  }
+}

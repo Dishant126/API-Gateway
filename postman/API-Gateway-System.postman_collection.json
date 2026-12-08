@@ -1,0 +1,381 @@
+{
+  "info": {
+    "_postman_id": "a7b9f8e1-22f0-4a89-9e01-7c65f300a101",
+    "name": "API Gateway & Rate Limiting System",
+    "description": "Complete Postman collection covering Authentication, API Keys, User/Product/Order Gateway Routing, Redis Rate Limiting, Analytics, and Failure Handling.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:5000" },
+    { "key": "jwtToken", "value": "" },
+    { "key": "apiKey", "value": "gw_live_demo_admin_key_1234567890abcdef12345678" },
+    { "key": "burstApiKey", "value": "gw_live_strict_burst_test_9876543210fedcba9876" },
+    { "key": "createdUserId", "value": "" },
+    { "key": "createdProductId", "value": "" },
+    { "key": "createdOrderId", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "1. Authentication",
+      "item": [
+        {
+          "name": "Register User",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Postman Tester\",\n  \"email\": \"tester@gateway.dev\",\n  \"password\": \"Password123!\"\n}"
+            },
+            "url": "{{baseUrl}}/api/auth/register"
+          }
+        },
+        {
+          "name": "Login Admin (Auto-saves JWT)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const res = pm.response.json();",
+                  "if (res.token) { pm.collectionVariables.set('jwtToken', res.token); }"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"admin@gateway.dev\",\n  \"password\": \"Password123!\"\n}"
+            },
+            "url": "{{baseUrl}}/api/auth/login"
+          }
+        },
+        {
+          "name": "Get Current Profile",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{jwtToken}}" }],
+            "url": "{{baseUrl}}/api/auth/me"
+          }
+        }
+      ]
+    },
+    {
+      "name": "2. API Key Management",
+      "item": [
+        {
+          "name": "List API Keys",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{jwtToken}}" }],
+            "url": "{{baseUrl}}/api/keys"
+          }
+        },
+        {
+          "name": "Create API Key",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const res = pm.response.json();",
+                  "if (res.rawKey) { pm.collectionVariables.set('apiKey', res.rawKey); }"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{jwtToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Postman Client Key\",\n  \"rateLimitOverride\": {\n    \"enabled\": true,\n    \"algorithm\": \"sliding_window\",\n    \"maxRequests\": 15,\n    \"windowSeconds\": 60\n  }\n}"
+            },
+            "url": "{{baseUrl}}/api/keys"
+          }
+        }
+      ]
+    },
+    {
+      "name": "3. Gateway -> User Service",
+      "item": [
+        {
+          "name": "GET All Users",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "x-api-key", "value": "{{apiKey}}" }],
+            "url": "{{baseUrl}}/gateway/users"
+          }
+        },
+        {
+          "name": "POST Create User",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const res = pm.response.json();",
+                  "if (res.data && res.data._id) { pm.collectionVariables.set('createdUserId', res.data._id); }"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "x-api-key", "value": "{{apiKey}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fullName\": \"Neha Kulkarni\",\n  \"email\": \"neha.k@acme.io\",\n  \"department\": \"Infrastructure\",\n  \"role\": \"Manager\"\n}"
+            },
+            "url": "{{baseUrl}}/gateway/users"
+          }
+        },
+        {
+          "name": "PUT Update User",
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "x-api-key", "value": "{{apiKey}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"role\": \"Director\",\n  \"status\": \"active\"\n}"
+            },
+            "url": "{{baseUrl}}/gateway/users/{{createdUserId}}"
+          }
+        },
+        {
+          "name": "DELETE User",
+          "request": {
+            "method": "DELETE",
+            "header": [{ "key": "x-api-key", "value": "{{apiKey}}" }],
+            "url": "{{baseUrl}}/gateway/users/{{createdUserId}}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "4. Gateway -> Product Service",
+      "item": [
+        {
+          "name": "GET All Products",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "x-api-key", "value": "{{apiKey}}" }],
+            "url": "{{baseUrl}}/gateway/products"
+          }
+        },
+        {
+          "name": "POST Create Product",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const res = pm.response.json();",
+                  "if (res.data && res.data._id) { pm.collectionVariables.set('createdProductId', res.data._id); }"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "x-api-key", "value": "{{apiKey}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"sku\": \"GW-EDGE-900\",\n  \"name\": \"Gateway Telemetry Probe\",\n  \"category\": \"Networking\",\n  \"price\": 249.00,\n  \"stock\": 30\n}"
+            },
+            "url": "{{baseUrl}}/gateway/products"
+          }
+        },
+        {
+          "name": "PUT Update Product",
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "x-api-key", "value": "{{apiKey}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"price\": 229.00,\n  \"stock\": 5\n}"
+            },
+            "url": "{{baseUrl}}/gateway/products/{{createdProductId}}"
+          }
+        },
+        {
+          "name": "DELETE Product",
+          "request": {
+            "method": "DELETE",
+            "header": [{ "key": "x-api-key", "value": "{{apiKey}}" }],
+            "url": "{{baseUrl}}/gateway/products/{{createdProductId}}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "5. Gateway -> Order Service",
+      "item": [
+        {
+          "name": "GET All Orders",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "x-api-key", "value": "{{apiKey}}" }],
+            "url": "{{baseUrl}}/gateway/orders"
+          }
+        },
+        {
+          "name": "POST Create Order",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const res = pm.response.json();",
+                  "if (res.data && res.data._id) { pm.collectionVariables.set('createdOrderId', res.data._id); }"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "x-api-key", "value": "{{apiKey}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerName\": \"Aarav Patel\",\n  \"customerEmail\": \"aarav.patel@acme.io\",\n  \"items\": [\n    {\n      \"productId\": \"GW-PRO-100\",\n      \"productName\": \"Edge Compute Node X1\",\n      \"quantity\": 1,\n      \"unitPrice\": 499.99\n    }\n  ],\n  \"shippingAddress\": \"Bengaluru Tech Park\"\n}"
+            },
+            "url": "{{baseUrl}}/gateway/orders"
+          }
+        },
+        {
+          "name": "PUT Update Order Status",
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "x-api-key", "value": "{{apiKey}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"shipped\"\n}"
+            },
+            "url": "{{baseUrl}}/gateway/orders/{{createdOrderId}}"
+          }
+        },
+        {
+          "name": "DELETE Order",
+          "request": {
+            "method": "DELETE",
+            "header": [{ "key": "x-api-key", "value": "{{apiKey}}" }],
+            "url": "{{baseUrl}}/gateway/orders/{{createdOrderId}}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "6. Rate Limiting & Failure Handling",
+      "item": [
+        {
+          "name": "Unauthorized Request (401)",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/gateway/products"
+          }
+        },
+        {
+          "name": "Invalid Route (404)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "x-api-key", "value": "{{apiKey}}" }],
+            "url": "{{baseUrl}}/gateway/nonexistent"
+          }
+        },
+        {
+          "name": "Gateway Timeout Simulation (504)",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "x-api-key", "value": "{{apiKey}}" },
+              { "key": "x-gateway-timeout", "value": "1000" }
+            ],
+            "url": "{{baseUrl}}/gateway/products?delay=2500"
+          }
+        },
+        {
+          "name": "Burst Request with Strict Key (5 req / 30s)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "x-api-key", "value": "{{burstApiKey}}" }],
+            "url": "{{baseUrl}}/gateway/products"
+          }
+        },
+        {
+          "name": "Get Rate Limit Configs",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{jwtToken}}" }],
+            "url": "{{baseUrl}}/api/rate-limits"
+          }
+        },
+        {
+          "name": "Inspect Redis Buckets",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{jwtToken}}" }],
+            "url": "{{baseUrl}}/api/rate-limits/redis/buckets"
+          }
+        }
+      ]
+    },
+    {
+      "name": "7. Analytics & Service Health",
+      "item": [
+        {
+          "name": "Dashboard Analytics",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{jwtToken}}" }],
+            "url": "{{baseUrl}}/api/analytics/dashboard?range=24h"
+          }
+        },
+        {
+          "name": "Request Logs",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{jwtToken}}" }],
+            "url": "{{baseUrl}}/api/analytics/logs?page=1&limit=20"
+          }
+        },
+        {
+          "name": "System & Microservice Health",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{jwtToken}}" }],
+            "url": "{{baseUrl}}/api/services/health"
+          }
+        }
+      ]
+    }
+  ]
+}

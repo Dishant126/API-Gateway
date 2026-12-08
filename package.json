@@ -1,0 +1,19 @@
+{
+  "name": "api-gateway-rate-limiter",
+  "version": "1.0.0",
+  "description": "Centralized API Gateway & Rate Limiting System with React Admin Dashboard, Redis, and Microservices",
+  "private": true,
+  "scripts": {
+    "install:all": "npm install && npm --prefix backend install && npm --prefix frontend install",
+    "dev": "concurrently -n GATEWAY,USERS,PRODUCTS,ORDERS,FRONTEND -c cyan,green,yellow,magenta,blue \"npm --prefix backend run dev:gateway\" \"npm --prefix backend run dev:users\" \"npm --prefix backend run dev:products\" \"npm --prefix backend run dev:orders\" \"npm --prefix frontend run dev\"",
+    "dev:backend": "npm --prefix backend run dev",
+    "dev:frontend": "npm --prefix frontend run dev",
+    "start": "concurrently -n GATEWAY,USERS,PRODUCTS,ORDERS -c cyan,green,yellow,magenta \"npm --prefix backend run start:gateway\" \"npm --prefix backend run start:users\" \"npm --prefix backend run start:products\" \"npm --prefix backend run start:orders\"",
+    "seed": "npm --prefix backend run seed",
+    "test": "npm --prefix backend test",
+    "build": "npm --prefix frontend run build"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.0"
+  }
+}
