@@ -1,5 +1,6 @@
 import { env } from '../config/env.js';
 import { getRedisClient, isRedisReady } from '../config/redis.js';
+import { ApiKey } from '../models/ApiKey.js';
 import { RateLimitConfig } from '../models/RateLimitConfig.js';
 import { invalidateRateLimitConfigCache } from '../middleware/rateLimiter.js';
 import { AppError, asyncHandler } from '../middleware/errorHandler.js';
@@ -70,8 +71,13 @@ export const getRateLimitConfigs = asyncHandler(async (_req, res) => {
   });
 });
 
+const ALLOWED_CONFIG_KEYS = new Set(['global', 'service:users', 'service:products', 'service:orders']);
+
 export const updateRateLimitConfig = asyncHandler(async (req, res) => {
   const key = req.params.key || 'global';
+  if (!ALLOWED_CONFIG_KEYS.has(key)) {
+    throw new AppError(`Invalid rate limit policy key '${key}'`, 400, 'INVALID_POLICY_KEY');
+  }
   const {
     enabled,
     algorithm,
@@ -122,7 +128,7 @@ export const updateRateLimitConfig = asyncHandler(async (req, res) => {
   });
 });
 
-export const inspectRedisBuckets = asyncHandler(async (_req, res) => {
+export const inspectRedisBuckets = asyncHandler(async (req, res) => {
   if (!isRedisReady()) {
     return res.json({
       success: true,
@@ -141,8 +147,22 @@ export const inspectRedisBuckets = asyncHandler(async (_req, res) => {
     keys.push(...batch);
   } while (cursor !== '0' && keys.length < 200);
 
+  let visibleKeys = keys;
+  if (req.user?.role !== 'admin') {
+    const ownedKeys = await ApiKey.find({ userId: req.user._id }).select('_id').lean();
+    const allowedIdentities = new Set([
+      `user:${req.user._id}`,
+      ...ownedKeys.map((k) => `apikey:${k._id}`),
+    ]);
+    visibleKeys = keys.filter((redisKey) => {
+      const identityPart = redisKey.split(':').slice(3).join(':');
+      return allowedIdentities.has(identityPart);
+    });
+  }
+
+  const nowMs = Date.now();
   const buckets = await Promise.all(
-    keys.slice(0, 50).map(async (key) => {
+    visibleKeys.slice(0, 50).map(async (key) => {
       const ttlSeconds = await redis.ttl(key);
       const isTokenBucket = key.startsWith('ratelimit:tb:');
       if (isTokenBucket) {
@@ -154,7 +174,12 @@ export const inspectRedisBuckets = asyncHandler(async (_req, res) => {
           ttlSeconds,
         };
       }
-      const count = await redis.zcard(key);
+      // Compute active entries in window without mutating expiration
+      const pttlMs = await redis.pttl(key);
+      const count =
+        pttlMs > 0
+          ? await redis.zcard(key)
+          : await redis.zcount(key, nowMs - env.defaultRateLimitWindowSec * 1000, '+inf');
       return {
         key,
         algorithm: 'sliding_window',

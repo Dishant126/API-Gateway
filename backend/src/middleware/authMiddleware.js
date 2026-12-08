@@ -1,8 +1,55 @@
 import jwt from 'jsonwebtoken';
 import { env } from '../config/env.js';
+import { getRedisClient, isRedisReady } from '../config/redis.js';
 import { User } from '../models/User.js';
 import { ApiKey } from '../models/ApiKey.js';
+import { getService } from '../gateway/serviceRegistry.js';
+import { getRequiredScope } from '../utils/validation.js';
 import { AppError, asyncHandler } from './errorHandler.js';
+
+const API_KEY_CACHE_PREFIX = 'apikey_cache:';
+
+export async function invalidateApiKeyCache(keyHash) {
+  if (!keyHash || !isRedisReady()) return;
+  try {
+    await getRedisClient().del(`${API_KEY_CACHE_PREFIX}${keyHash}`);
+  } catch {
+    // Non-fatal cache invalidation failure
+  }
+}
+
+async function findApiKeyWithUser(keyHash) {
+  const cacheKey = `${API_KEY_CACHE_PREFIX}${keyHash}`;
+
+  if (isRedisReady() && env.apiKeyCacheTtlSec > 0) {
+    try {
+      const cached = await getRedisClient().get(cacheKey);
+      if (cached) {
+        return JSON.parse(cached);
+      }
+    } catch {
+      // Fall through to MongoDB on Redis read errors
+    }
+  }
+
+  const doc = await ApiKey.findOne({ keyHash }).populate('userId').lean();
+  if (!doc) return null;
+
+  if (isRedisReady() && env.apiKeyCacheTtlSec > 0) {
+    try {
+      await getRedisClient().set(
+        cacheKey,
+        JSON.stringify(doc),
+        'EX',
+        env.apiKeyCacheTtlSec
+      );
+    } catch {
+      // Non-fatal cache write failure
+    }
+  }
+
+  return doc;
+}
 
 function extractApiKey(req) {
   const headerKey = req.headers['x-api-key'];
@@ -62,7 +109,7 @@ export const authenticateGatewayRequest = asyncHandler(async (req, _res, next) =
 
   if (rawApiKey) {
     const keyHash = ApiKey.hashRawKey(rawApiKey);
-    const apiKeyDoc = await ApiKey.findOne({ keyHash }).populate('userId');
+    const apiKeyDoc = await findApiKeyWithUser(keyHash);
 
     if (!apiKeyDoc) {
       throw new AppError('Invalid API key', 401, 'INVALID_API_KEY');
@@ -70,11 +117,24 @@ export const authenticateGatewayRequest = asyncHandler(async (req, _res, next) =
     if (!apiKeyDoc.isActive) {
       throw new AppError('API key has been revoked or disabled', 403, 'API_KEY_REVOKED');
     }
-    if (apiKeyDoc.expiresAt && apiKeyDoc.expiresAt < new Date()) {
+    if (apiKeyDoc.expiresAt && new Date(apiKeyDoc.expiresAt) < new Date()) {
       throw new AppError('API key has expired', 401, 'API_KEY_EXPIRED');
     }
     if (!apiKeyDoc.userId || !apiKeyDoc.userId.isActive) {
       throw new AppError('API key owner account is inactive', 403, 'USER_INACTIVE');
+    }
+
+    const serviceName = req.gatewayMeta?.service;
+    if (serviceName && getService(serviceName)) {
+      const requiredScope = getRequiredScope(serviceName, req.method);
+      const scopes = Array.isArray(apiKeyDoc.scopes) ? apiKeyDoc.scopes : [];
+      if (requiredScope && !scopes.includes(requiredScope) && !scopes.includes('*')) {
+        throw new AppError(
+          `API key lacks required scope '${requiredScope}'`,
+          403,
+          'INSUFFICIENT_SCOPE'
+        );
+      }
     }
 
     req.user = apiKeyDoc.userId;

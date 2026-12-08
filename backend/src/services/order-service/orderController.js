@@ -1,18 +1,33 @@
 import crypto from 'crypto';
 import { Order } from '../../models/Order.js';
 import { AppError, asyncHandler } from '../../middleware/errorHandler.js';
+import { parseBoundedInt } from '../../utils/validation.js';
 
 export const listOrders = asyncHandler(async (req, res) => {
   const { status, customerEmail } = req.query;
+  const page = parseBoundedInt(req.query.page, 1, 1, 10000);
+  const limit = parseBoundedInt(req.query.limit, 50, 1, 200);
+
   const filter = {};
   if (status) filter.status = status;
-  if (customerEmail) filter.customerEmail = customerEmail.toLowerCase();
+  if (customerEmail) filter.customerEmail = String(customerEmail).toLowerCase().trim();
 
-  const orders = await Order.find(filter).sort({ createdAt: -1 }).lean();
+  const [orders, total] = await Promise.all([
+    Order.find(filter)
+      .sort({ createdAt: -1 })
+      .skip((page - 1) * limit)
+      .limit(limit)
+      .lean(),
+    Order.countDocuments(filter),
+  ]);
+
   res.json({
     success: true,
     service: 'order-service',
     count: orders.length,
+    total,
+    page,
+    limit,
     data: orders,
   });
 });

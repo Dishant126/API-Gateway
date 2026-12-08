@@ -18,6 +18,11 @@ let rawApiKey = '';
 let strictApiKey = '';
 
 before(async () => {
+  // Isolate integration test database so dev/seed data is never polluted
+  if (!process.env.MONGODB_URI) {
+    env.mongoUri = 'mongodb://127.0.0.1:27017/api_gateway_test_db';
+  }
+
   // Use ephemeral ports so tests never collide with running dev servers
   const testGatewayPort = 5500;
   const testUserPort = 5501;
@@ -79,6 +84,9 @@ after(async () => {
     servers.map((s) => new Promise((resolve) => s.close(() => resolve())))
   );
   await closeRedis();
+  if (!process.env.MONGODB_URI && mongoose.connection.readyState === 1) {
+    await mongoose.connection.dropDatabase().catch(() => {});
+  }
   await mongoose.connection.close();
 });
 
@@ -351,4 +359,44 @@ test('8. Request logs, Analytics & System Health capture real gateway traffic', 
   const healthBody = await healthRes.json();
   assert.equal(healthBody.infrastructure.database.status, 'healthy');
   assert.equal(healthBody.services.length, 3);
+});
+
+test('9. API Key scope enforcement & direct microservice access protection', async () => {
+  const readOnlyRes = await fetch(`${baseUrl}/api/keys`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${jwtToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      name: 'Read-Only Products Key',
+      scopes: ['products:read'],
+    }),
+  });
+  assert.equal(readOnlyRes.status, 201);
+  const readOnlyKey = (await readOnlyRes.json()).rawKey;
+
+  const allowedGet = await fetch(`${baseUrl}/gateway/products`, {
+    headers: { 'x-api-key': readOnlyKey },
+  });
+  assert.equal(allowedGet.status, 200);
+
+  const deniedWrite = await fetch(`${baseUrl}/gateway/products`, {
+    method: 'POST',
+    headers: { 'x-api-key': readOnlyKey, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ sku: 'DENY-1', name: 'Denied', category: 'Test', price: 10 }),
+  });
+  assert.equal(deniedWrite.status, 403);
+  assert.equal((await deniedWrite.json()).code, 'INSUFFICIENT_SCOPE');
+
+  const deniedService = await fetch(`${baseUrl}/gateway/users`, {
+    headers: { 'x-api-key': readOnlyKey },
+  });
+  assert.equal(deniedService.status, 403);
+  assert.equal((await deniedService.json()).code, 'INSUFFICIENT_SCOPE');
+
+  // Direct call to microservice without X-Gateway-Internal-Secret is rejected
+  const directCall = await fetch('http://127.0.0.1:5502/products');
+  assert.equal(directCall.status, 403);
+  assert.equal((await directCall.json()).code, 'DIRECT_ACCESS_FORBIDDEN');
 });

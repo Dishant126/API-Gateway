@@ -19,8 +19,11 @@ const parseFloatEnv = (value, fallback) => {
   return Number.isFinite(parsed) ? parsed : fallback;
 };
 
+const nodeEnv = process.env.NODE_ENV || 'development';
+const DEFAULT_DEV_JWT_SECRET = 'dev_gateway_jwt_secret_change_me';
+
 export const env = {
-  nodeEnv: process.env.NODE_ENV || 'development',
+  nodeEnv,
   gatewayPort: parseIntEnv(process.env.GATEWAY_PORT, 5000),
   userServicePort: parseIntEnv(process.env.USER_SERVICE_PORT, 5001),
   productServicePort: parseIntEnv(process.env.PRODUCT_SERVICE_PORT, 5002),
@@ -33,8 +36,22 @@ export const env = {
   redisPort: parseIntEnv(process.env.REDIS_PORT, 6379),
   redisPassword: process.env.REDIS_PASSWORD || undefined,
 
-  jwtSecret: process.env.JWT_SECRET || 'dev_gateway_jwt_secret_change_me',
+  jwtSecret: process.env.JWT_SECRET || DEFAULT_DEV_JWT_SECRET,
   jwtExpiresIn: process.env.JWT_EXPIRES_IN || '7d',
+
+  internalGatewaySecret:
+    process.env.INTERNAL_GATEWAY_SECRET ||
+    (nodeEnv === 'production' ? '' : 'dev_internal_gateway_secret'),
+
+  allowSimulatedDelay:
+    process.env.ALLOW_SIMULATED_DELAY !== undefined
+      ? process.env.ALLOW_SIMULATED_DELAY === 'true'
+      : nodeEnv !== 'production',
+
+  requestLogTtlDays: parseIntEnv(process.env.REQUEST_LOG_TTL_DAYS, 30),
+  apiKeyCacheTtlSec: parseIntEnv(process.env.API_KEY_CACHE_TTL_SEC, 30),
+  authRateLimitMax: parseIntEnv(process.env.AUTH_RATE_LIMIT_MAX, 20),
+  authRateLimitWindowSec: parseIntEnv(process.env.AUTH_RATE_LIMIT_WINDOW_SEC, 60),
 
   gatewayTimeoutMs: parseIntEnv(process.env.GATEWAY_TIMEOUT_MS, 5000),
   healthCheckIntervalMs: parseIntEnv(process.env.HEALTH_CHECK_INTERVAL_MS, 15000),
@@ -53,3 +70,26 @@ export const env = {
 
   corsOrigin: process.env.CORS_ORIGIN || 'http://localhost:5173',
 };
+
+/**
+ * Validate critical security environment variables before booting in production.
+ */
+export function validateEnv() {
+  if (env.nodeEnv !== 'production') return;
+
+  if (
+    !process.env.JWT_SECRET ||
+    env.jwtSecret === DEFAULT_DEV_JWT_SECRET ||
+    env.jwtSecret.length < 32
+  ) {
+    throw new Error(
+      'JWT_SECRET must be explicitly set to a strong secret (>= 32 chars) in production.'
+    );
+  }
+
+  if (!env.internalGatewaySecret || env.internalGatewaySecret.length < 16) {
+    throw new Error(
+      'INTERNAL_GATEWAY_SECRET must be explicitly set (>= 16 chars) in production.'
+    );
+  }
+}

@@ -15,10 +15,11 @@
     "start:products": "node src/services/product-service/index.js",
     "start:orders": "node src/services/order-service/index.js",
     "seed": "node src/scripts/seed.js",
-    "test": "node --test tests/gateway.integration.test.js"
+    "test": "node --test tests/gateway.unit.test.js tests/gateway.integration.test.js",
+    "test:unit": "node --test tests/gateway.unit.test.js",
+    "test:integration": "node --test tests/gateway.integration.test.js"
   },
   "dependencies": {
-    "api-gateway-rate-limiter": "file:..",
     "bcryptjs": "^2.4.3",
     "cors": "^2.8.5",
     "dotenv": "^16.4.7",

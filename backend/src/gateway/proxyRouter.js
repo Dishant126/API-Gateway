@@ -10,6 +10,7 @@ import {
 const router = express.Router();
 
 const SUPPORTED_METHODS = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']);
+const PASSTHROUGH_RESPONSE_HEADERS = ['content-type', 'cache-control', 'etag', 'location'];
 
 /**
  * Centralized API Gateway proxy handler for /gateway/:service and /gateway/:service/*
@@ -69,9 +70,18 @@ router.all('/:service*', async (req, res, next) => {
       req.gatewayMeta.targetUrl = targetUrl;
     }
 
-    const timeoutMs = Number.parseInt(req.headers['x-gateway-timeout'], 10) || env.gatewayTimeoutMs;
+    const canOverrideTimeout = env.nodeEnv !== 'production' || req.user?.role === 'admin';
+    const rawHeaderTimeout = canOverrideTimeout
+      ? Number.parseInt(req.headers['x-gateway-timeout'], 10)
+      : NaN;
+    const requestedTimeout = Number.isFinite(rawHeaderTimeout)
+      ? Math.min(Math.max(rawHeaderTimeout, 200), 30000)
+      : env.gatewayTimeoutMs;
+    const usedShortCustomTimeout =
+      Number.isFinite(rawHeaderTimeout) && requestedTimeout < env.gatewayTimeoutMs;
+
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), Math.min(Math.max(timeoutMs, 200), 30000));
+    const timer = setTimeout(() => controller.abort(), requestedTimeout);
 
     const forwardHeaders = {
       Accept: req.headers.accept || 'application/json',
@@ -79,6 +89,10 @@ router.all('/:service*', async (req, res, next) => {
       'X-Forwarded-For': req.ip || req.socket?.remoteAddress || '127.0.0.1',
       'X-Gateway-Auth-Type': req.authType || 'none',
     };
+
+    if (env.internalGatewaySecret) {
+      forwardHeaders['X-Gateway-Internal-Secret'] = env.internalGatewaySecret;
+    }
 
     if (req.user) {
       forwardHeaders['X-Gateway-User-Id'] = String(req.user._id);
@@ -96,11 +110,26 @@ router.all('/:service*', async (req, res, next) => {
     };
 
     if (!['GET', 'HEAD'].includes(req.method) && req.body !== undefined) {
-      const hasBody =
-        typeof req.body === 'object' ? Object.keys(req.body).length > 0 : Boolean(req.body);
-      if (hasBody) {
-        forwardHeaders['Content-Type'] = 'application/json';
-        fetchOptions.body = JSON.stringify(req.body);
+      if (Buffer.isBuffer(req.body)) {
+        if (req.body.length > 0) {
+          if (req.headers['content-type']) {
+            forwardHeaders['Content-Type'] = req.headers['content-type'];
+          }
+          fetchOptions.body = req.body;
+        }
+      } else {
+        const hasContentLength =
+          Number(req.headers['content-length'] || 0) > 0 ||
+          Boolean(req.headers['transfer-encoding']);
+        const hasBody =
+          hasContentLength ||
+          Array.isArray(req.body) ||
+          (typeof req.body === 'object' ? Object.keys(req.body).length > 0 : Boolean(req.body));
+        if (hasBody) {
+          forwardHeaders['Content-Type'] = req.headers['content-type'] || 'application/json';
+          fetchOptions.body =
+            typeof req.body === 'string' ? req.body : JSON.stringify(req.body);
+        }
       }
     }
 
@@ -108,11 +137,17 @@ router.all('/:service*', async (req, res, next) => {
     try {
       const upstreamRes = await fetch(targetUrl, fetchOptions);
       const upstreamLatency = Date.now() - start;
-      const contentType = upstreamRes.headers.get('content-type') || '';
-      const rawText = await upstreamRes.text();
+      const bodyBuffer = Buffer.from(await upstreamRes.arrayBuffer());
 
       res.setHeader('X-Gateway-Service', service.name);
       res.setHeader('X-Upstream-Latency-Ms', String(upstreamLatency));
+
+      for (const headerName of PASSTHROUGH_RESPONSE_HEADERS) {
+        const val = upstreamRes.headers.get(headerName);
+        if (val) {
+          res.setHeader(headerName, val);
+        }
+      }
 
       if (upstreamRes.status >= 500) {
         recordServiceFailure(service.name, `Upstream returned HTTP ${upstreamRes.status}`, false);
@@ -123,22 +158,16 @@ router.all('/:service*', async (req, res, next) => {
         recordServiceSuccess(service.name, upstreamLatency);
       }
 
-      if (contentType.includes('application/json') && rawText) {
-        try {
-          const parsed = JSON.parse(rawText);
-          return res.status(upstreamRes.status).json(parsed);
-        } catch {
-          return res.status(upstreamRes.status).send(rawText);
-        }
+      if (bodyBuffer.length === 0) {
+        return res.status(upstreamRes.status).end();
       }
-
-      return res.status(upstreamRes.status).send(rawText);
+      return res.status(upstreamRes.status).send(bodyBuffer);
     } catch (error) {
       const latency = Date.now() - start;
 
       if (error.name === 'AbortError') {
-        const msg = `Gateway timeout after ${timeoutMs}ms waiting for ${service.label}`;
-        recordServiceFailure(service.name, msg, false);
+        const msg = `Gateway timeout after ${requestedTimeout}ms waiting for ${service.label}`;
+        recordServiceFailure(service.name, msg, false, !usedShortCustomTimeout);
         if (req.gatewayMeta) req.gatewayMeta.errorMessage = msg;
 
         return res.status(504).json({
@@ -146,7 +175,7 @@ router.all('/:service*', async (req, res, next) => {
           error: msg,
           code: 'GATEWAY_TIMEOUT',
           service: service.name,
-          timeoutMs,
+          timeoutMs: requestedTimeout,
           elapsedMs: latency,
           requestId: req.requestId,
         });

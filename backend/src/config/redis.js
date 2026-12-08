@@ -182,7 +182,11 @@ export async function getRedisStatus() {
 
 export async function closeRedis() {
   if (redisClient) {
-    await redisClient.quit().catch(() => redisClient.disconnect());
+    if (redisClient.status === 'ready') {
+      await redisClient.quit().catch(() => redisClient.disconnect());
+    } else {
+      redisClient.disconnect();
+    }
     redisClient = null;
     redisReady = false;
   }

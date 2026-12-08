@@ -1,5 +1,30 @@
 import { ApiKey } from '../models/ApiKey.js';
+import { invalidateApiKeyCache } from '../middleware/authMiddleware.js';
 import { AppError, asyncHandler } from '../middleware/errorHandler.js';
+import { VALID_API_KEY_SCOPES } from '../utils/validation.js';
+
+function validateScopes(scopes) {
+  if (scopes === undefined) return undefined;
+  if (!Array.isArray(scopes) || scopes.length === 0) {
+    throw new AppError('Scopes must be a non-empty array of valid permissions', 400, 'INVALID_SCOPES');
+  }
+  const normalized = [...new Set(scopes.map((s) => String(s).trim()))];
+  for (const s of normalized) {
+    if (s !== '*' && !VALID_API_KEY_SCOPES.has(s)) {
+      throw new AppError(`Invalid API key scope: '${s}'`, 400, 'INVALID_SCOPES');
+    }
+  }
+  return normalized;
+}
+
+function parseExpiresAt(expiresAt) {
+  if (expiresAt === null || expiresAt === undefined || expiresAt === '') return null;
+  const parsed = new Date(expiresAt);
+  if (Number.isNaN(parsed.getTime())) {
+    throw new AppError('Invalid expiresAt timestamp', 400, 'INVALID_EXPIRY');
+  }
+  return parsed;
+}
 
 export const listApiKeys = asyncHandler(async (req, res) => {
   const filter = req.user.role === 'admin' ? {} : { userId: req.user._id };
@@ -21,6 +46,8 @@ export const createApiKey = asyncHandler(async (req, res) => {
     throw new AppError('API Key name is required', 400, 'MISSING_KEY_NAME');
   }
 
+  const validatedScopes = validateScopes(scopes);
+  const parsedExpiry = parseExpiresAt(expiresAt);
   const { rawKey, keyPrefix, keyHash } = ApiKey.generateRawKey();
 
   const created = await ApiKey.create({
@@ -28,8 +55,8 @@ export const createApiKey = asyncHandler(async (req, res) => {
     keyHash,
     keyPrefix,
     userId: req.user._id,
-    scopes: Array.isArray(scopes) && scopes.length > 0 ? scopes : undefined,
-    expiresAt: expiresAt ? new Date(expiresAt) : null,
+    scopes: validatedScopes,
+    expiresAt: parsedExpiry,
     rateLimitOverride: rateLimitOverride || { enabled: false },
   });
 
@@ -46,7 +73,7 @@ export const createApiKey = asyncHandler(async (req, res) => {
 });
 
 export const updateApiKey = asyncHandler(async (req, res) => {
-  const key = await ApiKey.findById(req.params.id);
+  const key = await ApiKey.findById(req.params.id).select('+keyHash');
   if (!key) {
     throw new AppError('API key not found', 404, 'API_KEY_NOT_FOUND');
   }
@@ -55,11 +82,16 @@ export const updateApiKey = asyncHandler(async (req, res) => {
     throw new AppError('Not authorized to modify this API key', 403, 'FORBIDDEN');
   }
 
-  if (req.body.name !== undefined) key.name = req.body.name.trim();
+  if (req.body.name !== undefined) {
+    if (!String(req.body.name).trim()) {
+      throw new AppError('API Key name cannot be empty', 400, 'MISSING_KEY_NAME');
+    }
+    key.name = String(req.body.name).trim();
+  }
   if (req.body.isActive !== undefined) key.isActive = Boolean(req.body.isActive);
-  if (Array.isArray(req.body.scopes)) key.scopes = req.body.scopes;
+  if (req.body.scopes !== undefined) key.scopes = validateScopes(req.body.scopes);
   if (req.body.expiresAt !== undefined) {
-    key.expiresAt = req.body.expiresAt ? new Date(req.body.expiresAt) : null;
+    key.expiresAt = parseExpiresAt(req.body.expiresAt);
   }
   if (req.body.rateLimitOverride !== undefined) {
     key.rateLimitOverride = {
@@ -69,6 +101,8 @@ export const updateApiKey = asyncHandler(async (req, res) => {
   }
 
   await key.save();
+  await invalidateApiKeyCache(key.keyHash);
+
   const populated = await ApiKey.findById(key._id).populate('userId', 'name email role').lean();
 
   res.json({
@@ -78,7 +112,7 @@ export const updateApiKey = asyncHandler(async (req, res) => {
 });
 
 export const deleteApiKey = asyncHandler(async (req, res) => {
-  const key = await ApiKey.findById(req.params.id);
+  const key = await ApiKey.findById(req.params.id).select('+keyHash');
   if (!key) {
     throw new AppError('API key not found', 404, 'API_KEY_NOT_FOUND');
   }
@@ -88,6 +122,8 @@ export const deleteApiKey = asyncHandler(async (req, res) => {
   }
 
   await ApiKey.deleteOne({ _id: key._id });
+  await invalidateApiKeyCache(key.keyHash);
+
   res.json({
     success: true,
     message: 'API key deleted permanently',

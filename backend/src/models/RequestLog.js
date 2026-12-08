@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import { env } from '../config/env.js';
 
 const requestLogSchema = new mongoose.Schema(
   {
@@ -11,12 +12,10 @@ const requestLogSchema = new mongoose.Schema(
       type: String,
       required: true,
       enum: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS', 'HEAD'],
-      index: true,
     },
     path: {
       type: String,
       required: true,
-      index: true,
     },
     targetUrl: {
       type: String,
@@ -25,18 +24,15 @@ const requestLogSchema = new mongoose.Schema(
     service: {
       type: String,
       default: 'gateway',
-      index: true,
     },
     statusCode: {
       type: Number,
       required: true,
-      index: true,
     },
     outcome: {
       type: String,
       enum: ['success', 'blocked', 'unauthorized', 'not_found', 'failed'],
       required: true,
-      index: true,
     },
     latencyMs: {
       type: Number,
@@ -52,7 +48,6 @@ const requestLogSchema = new mongoose.Schema(
       type: mongoose.Schema.Types.ObjectId,
       ref: 'User',
       default: null,
-      index: true,
     },
     userEmail: {
       type: String,
@@ -62,7 +57,6 @@ const requestLogSchema = new mongoose.Schema(
       type: mongoose.Schema.Types.ObjectId,
       ref: 'ApiKey',
       default: null,
-      index: true,
     },
     apiKeyPrefix: {
       type: String,
@@ -90,7 +84,6 @@ const requestLogSchema = new mongoose.Schema(
     timestamp: {
       type: Date,
       default: Date.now,
-      index: true,
     },
   },
   { timestamps: false }
@@ -98,5 +91,13 @@ const requestLogSchema = new mongoose.Schema(
 
 requestLogSchema.index({ timestamp: -1, outcome: 1 });
 requestLogSchema.index({ service: 1, timestamp: -1 });
+requestLogSchema.index({ userId: 1, timestamp: -1 });
+
+if (env.requestLogTtlDays > 0) {
+  requestLogSchema.index(
+    { timestamp: 1 },
+    { expireAfterSeconds: env.requestLogTtlDays * 24 * 60 * 60 }
+  );
+}
 
 export const RequestLog = mongoose.model('RequestLog', requestLogSchema);

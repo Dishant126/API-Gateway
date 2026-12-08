@@ -11,6 +11,7 @@ const services = new Map([
       routePrefix: '/gateway/users',
       status: 'unknown',
       circuitState: 'CLOSED',
+      halfOpenInFlight: false,
       consecutiveFailures: 0,
       totalRequests: 0,
       totalFailures: 0,
@@ -31,6 +32,7 @@ const services = new Map([
       routePrefix: '/gateway/products',
       status: 'unknown',
       circuitState: 'CLOSED',
+      halfOpenInFlight: false,
       consecutiveFailures: 0,
       totalRequests: 0,
       totalFailures: 0,
@@ -51,6 +53,7 @@ const services = new Map([
       routePrefix: '/gateway/orders',
       status: 'unknown',
       circuitState: 'CLOSED',
+      halfOpenInFlight: false,
       consecutiveFailures: 0,
       totalRequests: 0,
       totalFailures: 0,
@@ -96,7 +99,8 @@ export function canAttemptRequest(serviceName) {
     const elapsed = Date.now() - (svc.openedAt || 0);
     if (elapsed >= env.circuitBreakerResetMs) {
       svc.circuitState = 'HALF_OPEN';
-      return { allowed: true };
+      svc.halfOpenInFlight = true;
+      return { allowed: true, isHalfOpenProbe: true };
     }
     return {
       allowed: false,
@@ -106,7 +110,18 @@ export function canAttemptRequest(serviceName) {
     };
   }
 
-  return { allowed: true };
+  if (svc.circuitState === 'HALF_OPEN') {
+    if (svc.halfOpenInFlight) {
+      return {
+        allowed: false,
+        reason: `Circuit breaker HALF_OPEN for ${svc.label}. Probe request already in flight.`,
+      };
+    }
+    svc.halfOpenInFlight = true;
+    return { allowed: true, isHalfOpenProbe: true };
+  }
+
+  return { allowed: true, isHalfOpenProbe: false };
 }
 
 export function recordServiceSuccess(serviceName, latencyMs) {
@@ -114,6 +129,7 @@ export function recordServiceSuccess(serviceName, latencyMs) {
   if (!svc) return;
   svc.totalRequests += 1;
   svc.consecutiveFailures = 0;
+  svc.halfOpenInFlight = false;
   svc.circuitState = 'CLOSED';
   svc.openedAt = null;
   svc.status = 'healthy';
@@ -121,16 +137,26 @@ export function recordServiceSuccess(serviceName, latencyMs) {
   svc.lastError = null;
 }
 
-export function recordServiceFailure(serviceName, errorMessage, isDown = false) {
+export function recordServiceFailure(
+  serviceName,
+  errorMessage,
+  isDown = false,
+  countTowardCircuit = true
+) {
   const svc = services.get(serviceName);
   if (!svc) return;
   svc.totalRequests += 1;
   svc.totalFailures += 1;
-  svc.consecutiveFailures += 1;
+  svc.halfOpenInFlight = false;
   svc.lastError = errorMessage;
   svc.status = isDown ? 'down' : 'degraded';
 
-  if (svc.consecutiveFailures >= env.circuitBreakerThreshold) {
+  if (!countTowardCircuit) {
+    return;
+  }
+
+  svc.consecutiveFailures += 1;
+  if (svc.circuitState === 'HALF_OPEN' || svc.consecutiveFailures >= env.circuitBreakerThreshold) {
     svc.circuitState = 'OPEN';
     svc.openedAt = Date.now();
   }
@@ -140,6 +166,7 @@ export function resetServiceCircuit(serviceName) {
   const svc = services.get(serviceName);
   if (!svc) return null;
   svc.circuitState = 'CLOSED';
+  svc.halfOpenInFlight = false;
   svc.consecutiveFailures = 0;
   svc.openedAt = null;
   svc.lastError = null;
@@ -173,8 +200,12 @@ export async function checkServiceHealth(serviceName) {
     svc.status = 'healthy';
     svc.lastError = null;
     svc.upstreamInfo = payload;
-    if (svc.circuitState === 'OPEN') {
+    if (
+      svc.circuitState === 'OPEN' &&
+      Date.now() - (svc.openedAt || 0) >= env.circuitBreakerResetMs
+    ) {
       svc.circuitState = 'HALF_OPEN';
+      svc.halfOpenInFlight = false;
     }
     return svc;
   } catch (error) {

@@ -1,9 +1,12 @@
+import path from 'path';
+import { fileURLToPath } from 'url';
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
-import { env } from './config/env.js';
+import mongoose from 'mongoose';
+import { env, validateEnv } from './config/env.js';
 import { connectDatabase } from './config/database.js';
-import { closeRedis, getRedisClient } from './config/redis.js';
+import { closeRedis, getRedisClient, isRedisReady } from './config/redis.js';
 import { authenticateGatewayRequest } from './middleware/authMiddleware.js';
 import { rateLimiterMiddleware } from './middleware/rateLimiter.js';
 import { gatewayRequestLogger } from './middleware/requestLogger.js';
@@ -39,7 +42,7 @@ export function createGatewayApp() {
       ],
     })
   );
-  app.use(express.json({ limit: '2mb' }));
+  app.use('/api', express.json({ limit: '2mb' }));
 
   app.get('/', (_req, res) => {
     res.json({
@@ -62,9 +65,13 @@ export function createGatewayApp() {
   });
 
   app.get('/health', (_req, res) => {
-    res.json({
-      status: 'ok',
+    const dbConnected = mongoose.connection.readyState === 1;
+    const status = dbConnected ? 'ok' : 'degraded';
+    res.status(dbConnected ? 200 : 503).json({
+      status,
       service: 'api-gateway',
+      database: dbConnected ? 'connected' : 'disconnected',
+      redis: isRedisReady() ? 'connected' : 'fallback',
       uptimeSeconds: Math.round(process.uptime()),
       timestamp: new Date().toISOString(),
     });
@@ -77,10 +84,11 @@ export function createGatewayApp() {
   app.use('/api/analytics', analyticsRoutes);
   app.use('/api/services', serviceRoutes);
 
-  // Data-plane Centralized API Gateway Pipeline
+  // Data-plane Centralized API Gateway Pipeline (raw body preserved verbatim for transparent proxying)
   app.use(
     '/gateway',
     gatewayRequestLogger,
+    express.raw({ type: '*/*', limit: '5mb' }),
     authenticateGatewayRequest,
     rateLimiterMiddleware,
     proxyRouter
@@ -93,6 +101,7 @@ export function createGatewayApp() {
 }
 
 async function bootstrap() {
+  validateEnv();
   await connectDatabase('Gateway');
   getRedisClient();
   startHealthMonitor();
@@ -107,6 +116,7 @@ async function bootstrap() {
     stopHealthMonitor();
     server.close(async () => {
       await closeRedis();
+      await mongoose.connection.close().catch(() => {});
       process.exit(0);
     });
   };
@@ -122,7 +132,8 @@ async function bootstrap() {
 }
 
 const isMainModule =
-  process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, '/').split('/').pop());
+  Boolean(process.argv[1]) &&
+  path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 
 if (isMainModule) {
   bootstrap().catch((err) => {

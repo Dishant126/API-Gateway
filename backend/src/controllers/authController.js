@@ -33,7 +33,8 @@ export const register = asyncHandler(async (req, res) => {
     throw new AppError('Name, email, and password are required', 400, 'MISSING_FIELDS');
   }
 
-  const existing = await User.findOne({ email: email.toLowerCase().trim() });
+  const normalizedEmail = String(email).toLowerCase().trim();
+  const existing = await User.findOne({ email: normalizedEmail });
   if (existing) {
     throw new AppError('An account with this email already exists', 409, 'EMAIL_EXISTS');
   }
@@ -43,9 +44,9 @@ export const register = asyncHandler(async (req, res) => {
   const role = userCount === 0 ? 'admin' : 'developer';
 
   const user = await User.create({
-    name,
-    email,
-    password,
+    name: String(name).trim(),
+    email: normalizedEmail,
+    password: String(password),
     role,
     lastLoginAt: new Date(),
   });
@@ -65,8 +66,9 @@ export const login = asyncHandler(async (req, res) => {
     throw new AppError('Email and password are required', 400, 'MISSING_CREDENTIALS');
   }
 
-  const user = await User.findOne({ email: email.toLowerCase().trim() }).select('+password');
-  if (!user || !(await user.comparePassword(password))) {
+  const normalizedEmail = String(email).toLowerCase().trim();
+  const user = await User.findOne({ email: normalizedEmail }).select('+password');
+  if (!user || !(await user.comparePassword(String(password)))) {
     throw new AppError('Invalid email or password', 401, 'INVALID_CREDENTIALS');
   }
 

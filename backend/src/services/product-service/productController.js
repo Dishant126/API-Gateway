@@ -1,5 +1,6 @@
 import { Product } from '../../models/Product.js';
 import { AppError, asyncHandler } from '../../middleware/errorHandler.js';
+import { escapeRegex, parseBoundedInt } from '../../utils/validation.js';
 
 function computeProductStatus(stock) {
   if (stock <= 0) return 'out_of_stock';
@@ -9,21 +10,38 @@ function computeProductStatus(stock) {
 
 export const listProducts = asyncHandler(async (req, res) => {
   const { category, status, search } = req.query;
+  const page = parseBoundedInt(req.query.page, 1, 1, 10000);
+  const limit = parseBoundedInt(req.query.limit, 50, 1, 200);
+
   const filter = {};
   if (category) filter.category = category;
   if (status) filter.status = status;
   if (search) {
-    filter.$or = [
-      { name: { $regex: search, $options: 'i' } },
-      { sku: { $regex: search, $options: 'i' } },
-    ];
+    const safeSearch = escapeRegex(String(search).trim());
+    if (safeSearch) {
+      filter.$or = [
+        { name: { $regex: safeSearch, $options: 'i' } },
+        { sku: { $regex: safeSearch, $options: 'i' } },
+      ];
+    }
   }
 
-  const products = await Product.find(filter).sort({ createdAt: -1 }).lean();
+  const [products, total] = await Promise.all([
+    Product.find(filter)
+      .sort({ createdAt: -1 })
+      .skip((page - 1) * limit)
+      .limit(limit)
+      .lean(),
+    Product.countDocuments(filter),
+  ]);
+
   res.json({
     success: true,
     service: 'product-service',
     count: products.length,
+    total,
+    page,
+    limit,
     data: products,
   });
 });

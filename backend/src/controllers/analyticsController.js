@@ -1,6 +1,7 @@
 import { RequestLog } from '../models/RequestLog.js';
 import { ApiKey } from '../models/ApiKey.js';
 import { asyncHandler } from '../middleware/errorHandler.js';
+import { escapeRegex, parseBoundedInt } from '../utils/validation.js';
 
 function resolveTimeRange(range) {
   const now = Date.now();
@@ -21,74 +22,78 @@ export const getDashboardAnalytics = asyncHandler(async (req, res) => {
   const range = req.query.range || '24h';
   const { start, unit, binSize } = resolveTimeRange(range);
 
-  const matchStage = range === 'all' ? {} : { timestamp: { $gte: start } };
+  const scopeFilter = req.user?.role === 'admin' ? {} : { userId: req.user._id };
+  const matchStage = {
+    ...scopeFilter,
+    ...(range === 'all' ? {} : { timestamp: { $gte: start } }),
+  };
 
-  const [
-    outcomeStats,
-    latencyStats,
-    trafficSeriesRaw,
-    serviceBreakdown,
-    recentLogs,
-    totalApiKeys,
-    activeApiKeys,
-  ] = await Promise.all([
-    RequestLog.aggregate([
-      { $match: matchStage },
-      { $group: { _id: '$outcome', count: { $sum: 1 } } },
-    ]),
+  const [facetResults, recentLogs, totalApiKeys, activeApiKeys] = await Promise.all([
     RequestLog.aggregate([
       { $match: matchStage },
       {
-        $group: {
-          _id: null,
-          totalRequests: { $sum: 1 },
-          avgLatencyMs: { $avg: '$latencyMs' },
-          maxLatencyMs: { $max: '$latencyMs' },
-        },
-      },
-    ]),
-    RequestLog.aggregate([
-      { $match: matchStage },
-      {
-        $group: {
-          _id: {
-            $dateTrunc: {
-              date: '$timestamp',
-              unit,
-              binSize,
+        $facet: {
+          outcomeStats: [{ $group: { _id: '$outcome', count: { $sum: 1 } } }],
+          latencyStats: [
+            {
+              $group: {
+                _id: null,
+                totalRequests: { $sum: 1 },
+                avgLatencyMs: { $avg: '$latencyMs' },
+                maxLatencyMs: { $max: '$latencyMs' },
+              },
             },
-          },
-          total: { $sum: 1 },
-          success: { $sum: { $cond: [{ $eq: ['$outcome', 'success'] }, 1, 0] } },
-          blocked: { $sum: { $cond: [{ $eq: ['$outcome', 'blocked'] }, 1, 0] } },
-          failed: {
-            $sum: {
-              $cond: [{ $in: ['$outcome', ['failed', 'unauthorized', 'not_found']] }, 1, 0],
+          ],
+          trafficSeriesRaw: [
+            {
+              $group: {
+                _id: {
+                  $dateTrunc: {
+                    date: '$timestamp',
+                    unit,
+                    binSize,
+                  },
+                },
+                total: { $sum: 1 },
+                success: { $sum: { $cond: [{ $eq: ['$outcome', 'success'] }, 1, 0] } },
+                blocked: { $sum: { $cond: [{ $eq: ['$outcome', 'blocked'] }, 1, 0] } },
+                failed: {
+                  $sum: {
+                    $cond: [{ $in: ['$outcome', ['failed', 'unauthorized', 'not_found']] }, 1, 0],
+                  },
+                },
+                avgLatencyMs: { $avg: '$latencyMs' },
+              },
             },
-          },
-          avgLatencyMs: { $avg: '$latencyMs' },
+            { $sort: { _id: 1 } },
+          ],
+          serviceBreakdown: [
+            {
+              $group: {
+                _id: '$service',
+                total: { $sum: 1 },
+                success: { $sum: { $cond: [{ $eq: ['$outcome', 'success'] }, 1, 0] } },
+                blocked: { $sum: { $cond: [{ $eq: ['$outcome', 'blocked'] }, 1, 0] } },
+                failed: { $sum: { $cond: [{ $eq: ['$outcome', 'failed'] }, 1, 0] } },
+                avgLatencyMs: { $avg: '$latencyMs' },
+              },
+            },
+            { $sort: { total: -1 } },
+          ],
         },
       },
-      { $sort: { _id: 1 } },
     ]),
-    RequestLog.aggregate([
-      { $match: matchStage },
-      {
-        $group: {
-          _id: '$service',
-          total: { $sum: 1 },
-          success: { $sum: { $cond: [{ $eq: ['$outcome', 'success'] }, 1, 0] } },
-          blocked: { $sum: { $cond: [{ $eq: ['$outcome', 'blocked'] }, 1, 0] } },
-          failed: { $sum: { $cond: [{ $eq: ['$outcome', 'failed'] }, 1, 0] } },
-          avgLatencyMs: { $avg: '$latencyMs' },
-        },
-      },
-      { $sort: { total: -1 } },
-    ]),
-    RequestLog.find({}).sort({ timestamp: -1 }).limit(10).lean(),
-    ApiKey.countDocuments({}),
-    ApiKey.countDocuments({ isActive: true }),
+    RequestLog.find(scopeFilter).sort({ timestamp: -1 }).limit(10).lean(),
+    ApiKey.countDocuments(scopeFilter),
+    ApiKey.countDocuments({ ...scopeFilter, isActive: true }),
   ]);
+
+  const {
+    outcomeStats = [],
+    latencyStats = [],
+    trafficSeriesRaw = [],
+    serviceBreakdown = [],
+  } = facetResults[0] || {};
 
   const countsByOutcome = outcomeStats.reduce((acc, item) => {
     acc[item._id] = item.count;
@@ -147,24 +152,32 @@ export const getDashboardAnalytics = asyncHandler(async (req, res) => {
 });
 
 export const getRequestLogs = asyncHandler(async (req, res) => {
-  const page = Math.max(1, Number.parseInt(req.query.page, 10) || 1);
-  const limit = Math.min(100, Math.max(1, Number.parseInt(req.query.limit, 10) || 20));
+  const page = parseBoundedInt(req.query.page, 1, 1, 100000);
+  const limit = parseBoundedInt(req.query.limit, 20, 1, 100);
   const { search, service, method, outcome, statusCode, authType } = req.query;
 
-  const filter = {};
+  const filter = req.user?.role === 'admin' ? {} : { userId: req.user._id };
   if (service) filter.service = service;
-  if (method) filter.method = method.toUpperCase();
+  if (method) filter.method = String(method).toUpperCase();
   if (outcome) filter.outcome = outcome;
   if (authType) filter.authType = authType;
-  if (statusCode) filter.statusCode = Number.parseInt(statusCode, 10);
+  if (statusCode) {
+    const parsedCode = Number.parseInt(statusCode, 10);
+    if (Number.isFinite(parsedCode)) {
+      filter.statusCode = parsedCode;
+    }
+  }
   if (search) {
-    filter.$or = [
-      { path: { $regex: search, $options: 'i' } },
-      { userEmail: { $regex: search, $options: 'i' } },
-      { apiKeyPrefix: { $regex: search, $options: 'i' } },
-      { requestId: { $regex: search, $options: 'i' } },
-      { errorMessage: { $regex: search, $options: 'i' } },
-    ];
+    const safeSearch = escapeRegex(String(search).trim());
+    if (safeSearch) {
+      filter.$or = [
+        { path: { $regex: safeSearch, $options: 'i' } },
+        { userEmail: { $regex: safeSearch, $options: 'i' } },
+        { apiKeyPrefix: { $regex: safeSearch, $options: 'i' } },
+        { requestId: { $regex: safeSearch, $options: 'i' } },
+        { errorMessage: { $regex: safeSearch, $options: 'i' } },
+      ];
+    }
   }
 
   const [logs, total] = await Promise.all([

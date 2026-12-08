@@ -1,23 +1,41 @@
 import { ServiceUser } from '../../models/ServiceUser.js';
 import { AppError, asyncHandler } from '../../middleware/errorHandler.js';
+import { escapeRegex, parseBoundedInt } from '../../utils/validation.js';
 
 export const listUsers = asyncHandler(async (req, res) => {
   const { department, status, search } = req.query;
+  const page = parseBoundedInt(req.query.page, 1, 1, 10000);
+  const limit = parseBoundedInt(req.query.limit, 50, 1, 200);
+
   const filter = {};
   if (department) filter.department = department;
   if (status) filter.status = status;
   if (search) {
-    filter.$or = [
-      { fullName: { $regex: search, $options: 'i' } },
-      { email: { $regex: search, $options: 'i' } },
-    ];
+    const safeSearch = escapeRegex(String(search).trim());
+    if (safeSearch) {
+      filter.$or = [
+        { fullName: { $regex: safeSearch, $options: 'i' } },
+        { email: { $regex: safeSearch, $options: 'i' } },
+      ];
+    }
   }
 
-  const users = await ServiceUser.find(filter).sort({ createdAt: -1 }).lean();
+  const [users, total] = await Promise.all([
+    ServiceUser.find(filter)
+      .sort({ createdAt: -1 })
+      .skip((page - 1) * limit)
+      .limit(limit)
+      .lean(),
+    ServiceUser.countDocuments(filter),
+  ]);
+
   res.json({
     success: true,
     service: 'user-service',
     count: users.length,
+    total,
+    page,
+    limit,
     data: users,
   });
 });
