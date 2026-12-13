@@ -1,4 +1,5 @@
 import express from 'express';
+import axios from 'axios';
 import { env } from '../config/env.js';
 import {
   canAttemptRequest,
@@ -89,10 +90,15 @@ router.all('/:service*', async (req, res, next) => {
       forwardHeaders['X-Gateway-Api-Key-Id'] = String(req.apiKey._id);
     }
 
-    const fetchOptions = {
+    const axiosConfig = {
       method: req.method,
+      url: targetUrl,
       headers: forwardHeaders,
       signal: controller.signal,
+      timeout: Math.min(Math.max(timeoutMs, 200), 30000),
+      validateStatus: () => true,
+      responseType: 'text',
+      transformResponse: [(data) => data],
     };
 
     if (!['GET', 'HEAD'].includes(req.method) && req.body !== undefined) {
@@ -100,16 +106,16 @@ router.all('/:service*', async (req, res, next) => {
         typeof req.body === 'object' ? Object.keys(req.body).length > 0 : Boolean(req.body);
       if (hasBody) {
         forwardHeaders['Content-Type'] = 'application/json';
-        fetchOptions.body = JSON.stringify(req.body);
+        axiosConfig.data = req.body;
       }
     }
 
     const start = Date.now();
     try {
-      const upstreamRes = await fetch(targetUrl, fetchOptions);
+      const upstreamRes = await axios(axiosConfig);
       const upstreamLatency = Date.now() - start;
-      const contentType = upstreamRes.headers.get('content-type') || '';
-      const rawText = await upstreamRes.text();
+      const contentType = String(upstreamRes.headers['content-type'] || '');
+      const rawText = upstreamRes.data ?? '';
 
       res.setHeader('X-Gateway-Service', service.name);
       res.setHeader('X-Upstream-Latency-Ms', String(upstreamLatency));
@@ -123,7 +129,7 @@ router.all('/:service*', async (req, res, next) => {
         recordServiceSuccess(service.name, upstreamLatency);
       }
 
-      if (contentType.includes('application/json') && rawText) {
+      if (contentType.includes('application/json') && typeof rawText === 'string' && rawText) {
         try {
           const parsed = JSON.parse(rawText);
           return res.status(upstreamRes.status).json(parsed);
@@ -136,7 +142,12 @@ router.all('/:service*', async (req, res, next) => {
     } catch (error) {
       const latency = Date.now() - start;
 
-      if (error.name === 'AbortError') {
+      if (
+        error.name === 'CanceledError' ||
+        error.name === 'AbortError' ||
+        error.code === 'ERR_CANCELED' ||
+        error.code === 'ECONNABORTED'
+      ) {
         const msg = `Gateway timeout after ${timeoutMs}ms waiting for ${service.label}`;
         recordServiceFailure(service.name, msg, false);
         if (req.gatewayMeta) req.gatewayMeta.errorMessage = msg;

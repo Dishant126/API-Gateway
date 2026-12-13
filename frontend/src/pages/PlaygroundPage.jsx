@@ -13,8 +13,8 @@ const PRESETS = [
     path: '/gateway/users',
     body: JSON.stringify(
       {
-        fullName: 'Rohan Verma',
-        email: `rohan.${Date.now().toString().slice(-4)}@acme.io`,
+        fullName: 'Dishant Bajaj',
+        email: `dishant.${Date.now().toString().slice(-4)}@acme.io`,
         department: 'Platform',
         role: 'Member',
       },
@@ -32,7 +32,7 @@ const PRESETS = [
         sku: `GW-NEW-${Date.now().toString().slice(-4)}`,
         name: 'Gateway Edge Sensor',
         category: 'IoT',
-        price: 129.99,
+        price: 10999,
         stock: 25,
       },
       null,
@@ -46,14 +46,14 @@ const PRESETS = [
     path: '/gateway/orders',
     body: JSON.stringify(
       {
-        customerName: 'Aarav Patel',
-        customerEmail: 'aarav.patel@acme.io',
+        customerName: 'Dishant Bajaj',
+        customerEmail: 'dishant.bajaj@acme.io',
         items: [
           {
             productId: 'GW-PRO-100',
             productName: 'Edge Compute Node X1',
             quantity: 1,
-            unitPrice: 499.99,
+            unitPrice: 42999,
           },
         ],
         shippingAddress: 'Bengaluru Tech Park',

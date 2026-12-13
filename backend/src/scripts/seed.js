@@ -17,23 +17,29 @@ async function seed() {
   let admin = await User.findOne({ email: 'admin@gateway.dev' });
   if (!admin) {
     admin = await User.create({
-      name: 'Alex Morgan (Admin)',
+      name: 'Dishant Bajaj (Admin)',
       email: 'admin@gateway.dev',
       password: 'Password123!',
       role: 'admin',
       isActive: true,
     });
+  } else if (admin.name !== 'Dishant Bajaj (Admin)') {
+    admin.name = 'Dishant Bajaj (Admin)';
+    await admin.save();
   }
 
   let developer = await User.findOne({ email: 'dev@gateway.dev' });
   if (!developer) {
     developer = await User.create({
-      name: 'Priya Sharma (Developer)',
+      name: 'Dishant Bajaj',
       email: 'dev@gateway.dev',
       password: 'Password123!',
       role: 'developer',
       isActive: true,
     });
+  } else if (developer.name !== 'Dishant Bajaj') {
+    developer.name = 'Dishant Bajaj';
+    await developer.save();
   }
 
   console.log('[Seed] Creating deterministic demo API key & strict test key...');
@@ -134,51 +140,52 @@ async function seed() {
   }
 
   console.log('[Seed] Seeding User, Product, and Order microservice records...');
-  const serviceUsersCount = await ServiceUser.countDocuments();
-  if (serviceUsersCount === 0) {
-    await ServiceUser.insertMany([
-      { fullName: 'Aarav Patel', email: 'aarav.patel@acme.io', department: 'Platform', role: 'Director', status: 'active' },
-      { fullName: 'Elena Rostova', email: 'elena.r@acme.io', department: 'Security', role: 'Manager', status: 'active' },
-      { fullName: 'Marcus Vance', email: 'm.vance@acme.io', department: 'Engineering', role: 'Member', status: 'active' },
-      { fullName: 'Sofia Chen', email: 'sofia.chen@acme.io', department: 'Data', role: 'Member', status: 'inactive' },
-    ]);
+  const seededServiceUsers = [
+    { fullName: 'Dishant Bajaj', email: 'dev@gateway.dev', department: 'Platform', role: 'Director', status: 'active' },
+    { fullName: 'Dishant Bajaj', email: 'dishant.security@acme.io', department: 'Security', role: 'Manager', status: 'active' },
+    { fullName: 'Dishant Bajaj', email: 'dishant.eng@acme.io', department: 'Engineering', role: 'Member', status: 'active' },
+    { fullName: 'Dishant Bajaj', email: 'dishant.data@acme.io', department: 'Data', role: 'Member', status: 'inactive' },
+  ];
+  await ServiceUser.deleteMany({ email: { $in: ['aarav.patel@acme.io', 'elena.r@acme.io', 'm.vance@acme.io', 'sofia.chen@acme.io'] } });
+  for (const su of seededServiceUsers) {
+    await ServiceUser.updateOne({ email: su.email }, { $set: su }, { upsert: true });
   }
 
-  const productsCount = await Product.countDocuments();
-  if (productsCount === 0) {
-    await Product.insertMany([
-      { sku: 'GW-PRO-100', name: 'Edge Compute Node X1', category: 'Hardware', price: 499.99, stock: 42, status: 'in_stock', description: 'High-throughput edge inference appliance' },
-      { sku: 'GW-NET-204', name: '10G Fiber Transceiver', category: 'Networking', price: 89.5, stock: 8, status: 'low_stock', description: 'SFP+ optical module for low-latency links' },
-      { sku: 'GW-SEC-310', name: 'Hardware HSM Key Vault', category: 'Security', price: 1299.0, stock: 15, status: 'in_stock', description: 'FIPS 140-3 compliant cryptographic module' },
-      { sku: 'GW-STR-405', name: 'NVMe Telemetry Array 4TB', category: 'Storage', price: 349.0, stock: 0, status: 'out_of_stock', description: 'Enterprise write-intensive NVMe drive' },
-    ]);
+  const seededProducts = [
+    { sku: 'GW-PRO-100', name: 'Edge Compute Node X1', category: 'Hardware', price: 42999, stock: 42, status: 'in_stock', description: 'High-throughput edge inference appliance' },
+    { sku: 'GW-NET-204', name: '10G Fiber Transceiver', category: 'Networking', price: 7499, stock: 8, status: 'low_stock', description: 'SFP+ optical module for low-latency links' },
+    { sku: 'GW-SEC-310', name: 'Hardware HSM Key Vault', category: 'Security', price: 109999, stock: 15, status: 'in_stock', description: 'FIPS 140-3 compliant cryptographic module' },
+    { sku: 'GW-STR-405', name: 'NVMe Telemetry Array 4TB', category: 'Storage', price: 28999, stock: 0, status: 'out_of_stock', description: 'Enterprise write-intensive NVMe drive' },
+  ];
+  for (const prod of seededProducts) {
+    await Product.updateOne({ sku: prod.sku }, { $set: prod }, { upsert: true });
   }
 
-  const ordersCount = await Order.countDocuments();
-  if (ordersCount === 0) {
-    await Order.insertMany([
-      {
-        orderNumber: 'ORD-100241',
-        customerName: 'Aarav Patel',
-        customerEmail: 'aarav.patel@acme.io',
-        items: [{ productId: 'GW-PRO-100', productName: 'Edge Compute Node X1', quantity: 2, unitPrice: 499.99 }],
-        totalAmount: 999.98,
-        status: 'delivered',
-        shippingAddress: 'Bengaluru Tech Park, Tower B',
-      },
-      {
-        orderNumber: 'ORD-100242',
-        customerName: 'Elena Rostova',
-        customerEmail: 'elena.r@acme.io',
-        items: [
-          { productId: 'GW-SEC-310', productName: 'Hardware HSM Key Vault', quantity: 1, unitPrice: 1299.0 },
-          { productId: 'GW-NET-204', productName: '10G Fiber Transceiver', quantity: 4, unitPrice: 89.5 },
-        ],
-        totalAmount: 1657.0,
-        status: 'processing',
-        shippingAddress: 'Austin Data Center, Suite 400',
-      },
-    ]);
+  const seededOrders = [
+    {
+      orderNumber: 'ORD-100241',
+      customerName: 'Dishant Bajaj',
+      customerEmail: 'dev@gateway.dev',
+      items: [{ productId: 'GW-PRO-100', productName: 'Edge Compute Node X1', quantity: 2, unitPrice: 42999 }],
+      totalAmount: 85998,
+      status: 'delivered',
+      shippingAddress: 'Bengaluru Tech Park, Tower B',
+    },
+    {
+      orderNumber: 'ORD-100242',
+      customerName: 'Dishant Bajaj',
+      customerEmail: 'dev@gateway.dev',
+      items: [
+        { productId: 'GW-SEC-310', productName: 'Hardware HSM Key Vault', quantity: 1, unitPrice: 109999 },
+        { productId: 'GW-NET-204', productName: '10G Fiber Transceiver', quantity: 4, unitPrice: 7499 },
+      ],
+      totalAmount: 139995,
+      status: 'processing',
+      shippingAddress: 'Gurugram Cyber Hub, Tower C',
+    },
+  ];
+  for (const ord of seededOrders) {
+    await Order.updateOne({ orderNumber: ord.orderNumber }, { $set: ord }, { upsert: true });
   }
 
   // Seed historical request logs ONLY if RequestLog collection is empty so dashboard charts show rich initial state

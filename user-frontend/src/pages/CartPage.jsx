@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom';
 import { ArrowRight, Minus, Plus, ShoppingCart, Trash2 } from 'lucide-react';
 import { useCart } from '../context/CartContext';
 import { useAuth } from '../context/AuthContext';
+import { formatINR } from '../utils/currency';
 
 export function CartPage() {
   const { items, itemCount, subtotal, updateQuantity, removeItem, clearCart } = useCart();
@@ -60,7 +61,7 @@ export function CartPage() {
                   {item.name}
                 </Link>
                 <p className="text-xs text-slate-500">
-                  {item.category} · ${Number(item.price).toFixed(2)} each
+                  {item.category} · {formatINR(item.price)} each
                 </p>
               </div>
 
@@ -83,8 +84,8 @@ export function CartPage() {
                   </button>
                 </div>
 
-                <div className="w-24 text-right font-bold text-slate-900 text-sm">
-                  ${(item.price * item.quantity).toFixed(2)}
+                <div className="w-28 text-right font-bold text-slate-900 text-sm">
+                  {formatINR(item.price * item.quantity)}
                 </div>
 
                 <button
@@ -104,7 +105,7 @@ export function CartPage() {
           <div className="space-y-2 border-t border-slate-100 pt-4 text-sm">
             <div className="flex justify-between text-slate-600">
               <span>Items ({itemCount})</span>
-              <span>${subtotal.toFixed(2)}</span>
+              <span>{formatINR(subtotal)}</span>
             </div>
             <div className="flex justify-between text-slate-600">
               <span>Shipping</span>
@@ -112,7 +113,7 @@ export function CartPage() {
             </div>
             <div className="flex justify-between border-t border-slate-100 pt-3 text-base font-extrabold text-slate-900">
               <span>Total</span>
-              <span>${subtotal.toFixed(2)}</span>
+              <span>{formatINR(subtotal)}</span>
             </div>
           </div>
 

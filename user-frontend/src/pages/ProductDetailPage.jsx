@@ -5,6 +5,7 @@ import { productsApi } from '../services/api';
 import { useCart } from '../context/CartContext';
 import { useToast } from '../context/ToastContext';
 import { ProductVisual } from '../components/ProductVisual';
+import { formatINR } from '../utils/currency';
 
 export function ProductDetailPage() {
   const { id } = useParams();
@@ -96,7 +97,7 @@ export function ProductDetailPage() {
             </h1>
 
             <p className="text-3xl font-extrabold text-slate-900">
-              ${Number(product.price).toFixed(2)}
+              {formatINR(product.price)}
             </p>
 
             <p className="text-sm text-slate-600 leading-relaxed">

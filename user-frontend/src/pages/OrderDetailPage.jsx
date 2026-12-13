@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router-dom';
 import { ArrowLeft, MapPin, Package, XCircle } from 'lucide-react';
 import { ordersApi } from '../services/api';
 import { useToast } from '../context/ToastContext';
+import { formatINR } from '../utils/currency';
 
 export function OrderDetailPage() {
   const { id } = useParams();
@@ -137,9 +138,9 @@ export function OrderDetailPage() {
                     <td className="px-4 py-3 font-semibold text-slate-900">{item.productName}</td>
                     <td className="px-4 py-3 font-mono text-slate-500">{item.productId}</td>
                     <td className="px-4 py-3 text-right">{item.quantity}</td>
-                    <td className="px-4 py-3 text-right">${Number(item.unitPrice).toFixed(2)}</td>
+                    <td className="px-4 py-3 text-right">{formatINR(item.unitPrice)}</td>
                     <td className="px-4 py-3 text-right font-semibold text-slate-900">
-                      ${(item.quantity * item.unitPrice).toFixed(2)}
+                      {formatINR(item.quantity * item.unitPrice)}
                     </td>
                   </tr>
                 ))}
@@ -152,7 +153,7 @@ export function OrderDetailPage() {
           <div className="text-right">
             <span className="text-xs text-slate-500">Order Total</span>
             <p className="text-2xl font-extrabold text-slate-900">
-              ${Number(order.totalAmount).toFixed(2)}
+              {formatINR(order.totalAmount)}
             </p>
           </div>
         </div>

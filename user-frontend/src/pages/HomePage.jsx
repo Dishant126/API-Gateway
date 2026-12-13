@@ -14,6 +14,7 @@ import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
 import { useToast } from '../context/ToastContext';
 import { ProductVisual } from '../components/ProductVisual';
+import { formatINR } from '../utils/currency';
 
 const HAS_ENV_KEY = Boolean(import.meta.env.VITE_GATEWAY_API_KEY);
 
@@ -285,7 +286,7 @@ export function HomePage() {
 
                         <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-4">
                           <span className="text-lg font-extrabold text-slate-900">
-                            ${Number(product.price).toFixed(2)}
+                            {formatINR(product.price)}
                           </span>
 
                           <div className="flex items-center gap-2">

@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { ArrowRight, Package, RefreshCw } from 'lucide-react';
 import { ordersApi } from '../services/api';
 import { useAuth } from '../context/AuthContext';
+import { formatINR } from '../utils/currency';
 
 const STATUS_BADGES = {
   pending: 'bg-amber-50 text-amber-700 border-amber-200',
@@ -132,7 +133,7 @@ export function OrdersPage() {
 
               <div className="flex items-center justify-between sm:justify-end gap-4">
                 <span className="text-base font-extrabold text-slate-900">
-                  ${Number(order.totalAmount).toFixed(2)}
+                  {formatINR(order.totalAmount)}
                 </span>
                 <span className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-600">
                   View Details

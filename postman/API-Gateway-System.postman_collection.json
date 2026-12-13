@@ -137,7 +137,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"fullName\": \"Neha Kulkarni\",\n  \"email\": \"neha.k@acme.io\",\n  \"department\": \"Infrastructure\",\n  \"role\": \"Manager\"\n}"
+              "raw": "{\n  \"fullName\": \"Dishant Bajaj\",\n  \"email\": \"dishant.bajaj@acme.io\",\n  \"department\": \"Infrastructure\",\n  \"role\": \"Manager\"\n}"
             },
             "url": "{{baseUrl}}/gateway/users"
           }
@@ -200,7 +200,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"sku\": \"GW-EDGE-900\",\n  \"name\": \"Gateway Telemetry Probe\",\n  \"category\": \"Networking\",\n  \"price\": 249.00,\n  \"stock\": 30\n}"
+              "raw": "{\n  \"sku\": \"GW-EDGE-900\",\n  \"name\": \"Gateway Telemetry Probe\",\n  \"category\": \"Networking\",\n  \"price\": 19999,\n  \"stock\": 30\n}"
             },
             "url": "{{baseUrl}}/gateway/products"
           }
@@ -215,7 +215,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"price\": 229.00,\n  \"stock\": 5\n}"
+              "raw": "{\n  \"price\": 17999,\n  \"stock\": 5\n}"
             },
             "url": "{{baseUrl}}/gateway/products/{{createdProductId}}"
           }
@@ -263,7 +263,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"customerName\": \"Aarav Patel\",\n  \"customerEmail\": \"aarav.patel@acme.io\",\n  \"items\": [\n    {\n      \"productId\": \"GW-PRO-100\",\n      \"productName\": \"Edge Compute Node X1\",\n      \"quantity\": 1,\n      \"unitPrice\": 499.99\n    }\n  ],\n  \"shippingAddress\": \"Bengaluru Tech Park\"\n}"
+              "raw": "{\n  \"customerName\": \"Dishant Bajaj\",\n  \"customerEmail\": \"dishant.bajaj@acme.io\",\n  \"items\": [\n    {\n      \"productId\": \"GW-PRO-100\",\n      \"productName\": \"Edge Compute Node X1\",\n      \"quantity\": 1,\n      \"unitPrice\": 42999\n    }\n  ],\n  \"shippingAddress\": \"Bengaluru Tech Park\"\n}"
             },
             "url": "{{baseUrl}}/gateway/orders"
           }

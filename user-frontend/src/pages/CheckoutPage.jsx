@@ -5,6 +5,7 @@ import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
 import { useToast } from '../context/ToastContext';
 import { ordersApi } from '../services/api';
+import { formatINR } from '../utils/currency';
 
 export function CheckoutPage() {
   const { user } = useAuth();
@@ -138,7 +139,7 @@ export function CheckoutPage() {
             className="flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 px-5 py-3 text-sm font-semibold text-white hover:bg-indigo-500 disabled:opacity-60"
           >
             <CheckCircle2 className="h-4 w-4" />
-            {submitting ? 'Placing Order...' : `Place Order ($${subtotal.toFixed(2)})`}
+            {submitting ? 'Placing Order...' : `Place Order (${formatINR(subtotal)})`}
           </button>
         </form>
 
@@ -150,18 +151,18 @@ export function CheckoutPage() {
                 <div>
                   <p className="font-semibold text-slate-800">{item.name}</p>
                   <p className="text-slate-400">
-                    Qty {item.quantity} × ${Number(item.price).toFixed(2)}
+                    Qty {item.quantity} × {formatINR(item.price)}
                   </p>
                 </div>
                 <span className="font-semibold text-slate-900">
-                  ${(item.price * item.quantity).toFixed(2)}
+                  {formatINR(item.price * item.quantity)}
                 </span>
               </div>
             ))}
           </div>
           <div className="flex justify-between border-t border-slate-100 pt-3 text-base font-extrabold text-slate-900">
             <span>Total</span>
-            <span>${subtotal.toFixed(2)}</span>
+            <span>{formatINR(subtotal)}</span>
           </div>
         </div>
       </div>
